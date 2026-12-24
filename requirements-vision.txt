@@ -1,0 +1,4 @@
+# Local vision (Day 5): Grounding DINO + SAM via Hugging Face. Heavy (torch), so kept out of the slim API deps.
+# In the conda env, torch comes from conda-forge (environment.yml); pip only adds transformers.
+torch>=2.3
+transformers>=4.46

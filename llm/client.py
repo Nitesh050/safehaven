@@ -1,1 +1,1 @@
-"""Day 0/6. OpenAI-SDK-compatible client for the Meta Model API; 15 s timeout, one retry."""
+"""Day 0/6. OpenAI-SDK client pointed at local Ollama (LLM_BASE_URL); 15 s timeout, one retry."""

@@ -1,1 +1,4 @@
-"""Day 5. SAM 3.1 client; photo depth, video road flooding, aerial stranded-person candidates."""
+"""Day 5. Local vision: Grounding DINO (text -> boxes) + SAM (boxes -> masks).
+
+Photo depth, video road flooding, aerial stranded-person candidates.
+"""

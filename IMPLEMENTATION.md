@@ -32,7 +32,7 @@ Files marked ★ are created in this scaffold already; everything else is create
 safehaven/
 ├── README.md                     ★ pitch, links, judge login, setup (finalised Day 9)
 ├── IMPLEMENTATION.md             ★ this file
-├── DECISIONS.md                  ★ Day 0 decisions (tool calling, Maithili, Glimmer host…)
+├── DECISIONS.md                  ★ Day 0 decisions (tool calling, Maithili, edge model…)
 ├── BUILDLOG.md                   ★ two lines per day
 ├── .gitignore                    ★
 ├── .env.example                  ★
@@ -91,7 +91,7 @@ safehaven/
 │   ├── siting.py                 ★ Day 3  demand, candidates, coverage, greedy MCLP, capacity
 │   ├── priority.py               ★ Day 3  rescue priority score
 │   ├── depth.py                  ★ Day 5  masks → submerged fraction → ankle/knee/waist/above
-│   └── vision.py                 ★ Day 5  SAM 3.1 client, photo/video/aerial analysis
+│   └── vision.py                 ★ Day 5  local Grounding DINO + SAM, photo/video/aerial analysis
 │
 ├── api/                          FastAPI runtime
 │   ├── __init__.py               ★
@@ -122,12 +122,12 @@ safehaven/
 │
 ├── llm/
 │   ├── __init__.py               ★
-│   ├── client.py                 ★ Day 0/6  OpenAI-SDK-compatible Meta Model API client
+│   ├── client.py                 ★ Day 0/6  OpenAI-SDK client for local Ollama
 │   ├── tools.py                  ★ Day 6  tool registry (citizen + commander), JSON schemas
 │   ├── agent.py                  ★ Day 6  agent loop: ≤4 tool calls, 15 s, retry, fallback
 │   ├── commander.py              ★ Day 6  Incident Commander: look → think → act → log, autonomy policy
 │   ├── validators.py             ★ Day 6  Pydantic output checks + place-name check
-│   ├── edge_glimmer.py           ★ Day 8  local Glimmer adapter (edge mode)
+│   ├── edge.py                   ★ Day 8  smaller local model adapter (edge mode)
 │   └── prompts/
 │       ├── citizen.md            ★ Day 6
 │       ├── commander.md          ★ Day 6
@@ -135,7 +135,7 @@ safehaven/
 │       └── explain.md            ★ Day 6
 │
 ├── scripts/
-│   ├── check_models.py           ★ Day 0  one call each: Muse Spark (hi/mai/tools), SAM 3.1
+│   ├── check_models.py           ★ Day 0  one call each: local LLM (hi/mai/tools), edge LLM, local SAM
 │   ├── fetch_data.sh             ★ Day 1  DEM / WorldPop / Open Buildings downloads
 │   ├── eval_routes.py            ★ Day 3/9  50-origin safety + latency
 │   ├── eval_risk.py              ★ Day 2  validation villages vs peak risk
@@ -181,7 +181,7 @@ Day0 env+keys ─► Day1 data ─► Day2 risk+breach ─► Day3 routing+sitin
                                                      │
               ┌──────────────────────────────────────┼──────────────────────┐
               ▼                                      ▼                      ▼
-        Day4 citizen PWA                     Day5 SAM 3.1            Day6 Muse Spark agents
+        Day4 citizen PWA                     Day5 vision (SAM)       Day6 LLM agents       
               └───────────────► Day7 console ◄───────┴──────────────────────┘
                                      ▼
                      Day8 offline + edge + deploy ══ GATE 2 (freeze)
@@ -201,12 +201,11 @@ Day 1 data blocks everything downstream. If HAND gets stuck, use its fallback an
 - [ ] Repo skeleton (this scaffold) committed and pushed.
 - [ ] Conda env for the pipeline:
       `conda env create -f environment.yml && conda activate safehaven`
-- [ ] Runtime/dev deps work in the same env: `pip install -r requirements.txt -r requirements-dev.txt`
-- [ ] `cp .env.example .env`, fill `META_API_KEY`, `META_API_BASE_URL`, model ids from the Meta Model API docs.
+- [ ] Runtime/dev deps work in the same env: `pip install -r requirements.txt -r requirements-dev.txt -r requirements-vision.txt`
+- [ ] `cp .env.example .env` (defaults point at local Ollama; no API keys). `ollama pull qwen2.5:14b && ollama pull qwen2.5:7b`.
 - [ ] `python scripts/check_models.py` runs:
-  - Muse Spark: Hindi prompt, Maithili prompt (have a native speaker rate it), one call with a tool definition.
-  - SAM 3.1: one flood photo with prompts `water, person, cow, roof`; note the mask format and latency.
-- [ ] Decide where Glimmer runs (laptop RAM/GPU, or Modal/Baseten).
+  - Local LLM: Hindi prompt, Maithili prompt (have a native speaker rate it), one call with a tool definition; edge model answers Hindi.
+  - Local vision: one flood photo with prompts `water, person, cow, roof`; note boxes, mask areas and latency.
 - [ ] Optional: WhatsApp Cloud API test number. Hard stop at 2 h.
 - [ ] Start a footage folder: Kosi 2024 photos and drone clips with clear reuse rights. Log each in `data/manual/LICENSES.md`.
 - [ ] Read the Official Rules; list the submission fields in `DECISIONS.md`.
@@ -338,7 +337,7 @@ On a real phone over mobile data, the Vercel URL shows a route that changes as y
 
 ---
 
-## 8. Day 5 · Vision with SAM 3.1
+## 8. Day 5 · Vision with local SAM
 
 **Goal:** photos and video become flood data that reroutes people and raises rescue alerts.
 
@@ -346,7 +345,7 @@ On a real phone over mobile data, the Vercel URL shows a route that changes as y
 `engine/vision.py, depth.py`, `api/routers/reports.py` (photo path), `api/routers/video.py`, `scripts/eval_sam.py`, `tests/test_depth.py`, `data/samples/`
 
 ### Tasks
-- [ ] `vision.segment(image, prompts)`: resize to 1024 px, strip EXIF except GPS and time, call SAM 3.1, keep masks with confidence > 0.5. Cache results by image hash.
+- [ ] `vision.segment(image, prompts)`: resize to 1024 px, strip EXIF except GPS and time, run Grounding DINO for boxes (**one pass per concept**) then SAM on those boxes for masks (local, `transformers`, MPS/CPU; models loaded once at startup), keep masks whose box confidence > 0.5. Cache results by image hash.
 - [ ] `depth.estimate(masks)`: find a reference object touching water, take the waterline, compute the submerged fraction, map it to a level using this merged table:
 
   | Reference | Height | Ankle | Knee | Waist | Above |
@@ -367,11 +366,11 @@ On a real phone over mobile data, the Vercel URL shows a route that changes as y
 ### Done when
 Submitting a knee-deep photo next to a route reroutes it, a drone frame adds an unconfirmed rescue candidate, and the eval numbers are recorded.
 
-**Commit:** `feat(vision): SAM 3.1 depth from photos, flooded roads from video, stranded detection`
+**Commit:** `feat(vision): local SAM depth from photos, flooded roads from video, stranded detection`
 
 ---
 
-## 9. Day 6 · Agents and channels (Muse Spark)
+## 9. Day 6 · Agents and channels (local LLM)
 
 **Goal:** citizens talk to SafeHaven in their own words, and an Incident Commander agent watches the flood and decides what to do next.
 
@@ -382,7 +381,7 @@ Submitting a knee-deep photo next to a route reroutes it, a drone frame adds an 
 The commander decides **what to do**: what to check, what to recompute, whom to ask, whom to warn. `engine/` still decides **how**: routes, sites and priority scores. The commander can never change a threshold in `engine/config.py`.
 
 ### Tasks
-- [ ] `client.py`: OpenAI SDK with `base_url=META_API_BASE_URL`, 15 s timeout, one retry.
+- [ ] `client.py`: OpenAI SDK with `base_url=LLM_BASE_URL` (Ollama), 15 s timeout, one retry.
 - [ ] `tools.py`: one registry, each tool a thin wrapper over `engine/` and `db`.
   - Citizen: `find_safe_route, geocode_landmark, submit_report, request_rescue, get_shelter_status`.
   - Commander, look: `situation_delta` (what changed since the last tick), `query_reports, river_level, breach_forecast` (cells and shelters reached in the next N hours), `shelter_status, coverage_gaps, route_uncertainty` (edges with few or conflicting observations, weighted by how many routes use them).
@@ -408,7 +407,7 @@ The commander decides **what to do**: what to check, what to recompute, whom to 
 ### Done when
 60/60 citizen inputs pass or fall back cleanly, one Hindi or Maithili exchange is good enough for the video, and a replay through the breach hours gives a shelter warning with positive lead time and 0 policy violations.
 
-**Commit:** `feat(llm): Muse Spark citizen assistant + Incident Commander agent with autonomy policy`
+**Commit:** `feat(llm): local-LLM citizen assistant + Incident Commander agent with autonomy policy`
 
 ---
 
@@ -446,7 +445,7 @@ Logged in as authority: scrub the replay to the breach hours, the commander warn
 **Goal:** every demo scene runs on the live URL, including in airplane mode.
 
 ### Files
-`pipeline/snapshot.py`, `api/routers/snapshot.py`, `llm/edge_glimmer.py`, `scripts/export_parity.py`, `web/shared/src/offline/{snapshot,router,queue}.ts`, `web/citizen/src/sw.ts`, final `Dockerfile`
+`pipeline/snapshot.py`, `api/routers/snapshot.py`, `llm/edge.py`, `scripts/export_parity.py`, `web/shared/src/offline/{snapshot,router,queue}.ts`, `web/citizen/src/sw.ts`, final `Dockerfile`
 
 ### Tasks
 - [ ] Snapshot: gzip JSON `{version, hour, hash, config, nodes[[id,lat,lon]], edges[[u,v,len,risk_q,flags]], sites}`, 2–4 MB target. Delta endpoint by version.
@@ -455,7 +454,7 @@ Logged in as authority: scrub the replay to the breach hours, the commander warn
 - [ ] `router.ts` (ngraph.path): same cost function, thresholds read from `snapshot.config`, offline block at 0.5, data-age label.
 - [ ] Parity: `export_parity.py` writes 50 origins + server answers → a JS test asserts 50/50 identical.
 - [ ] `queue.ts`: IndexedDB `pending_reports`, `pending_rescue`; Background Sync; client UUIDs; server de-duplicates.
-- [ ] Edge mode: `EDGE_MODE=1` uses Glimmer through `edge_glimmer.py` for the citizen assistant only; the commander falls back to its rule-only tick. Phones try cloud → edge → device.
+- [ ] Edge mode: `EDGE_MODE=1` uses `EDGE_LLM_MODEL` through `edge.py` for the citizen assistant only; the commander falls back to its rule-only tick. Phones try cloud → edge → device.
 - [ ] Demo mode as the default landing page: "Replay of the Kosi flood, Sep–Oct 2024", sample gallery, judge login shown.
 - [ ] Full deploy (Implementation Plan §10.1): data bundle into the image, persistent disk, env vars, CORS, keep-alive ping every 10 min, uptime monitor, tag `v1.0-submission`.
 - [ ] User tests: 5 people from Bihar, plus 1 NGO or relief volunteer. Collect one quote.
@@ -464,7 +463,7 @@ Logged in as authority: scrub the replay to the breach hours, the commander warn
 ### Done when (Gate 2 — feature freeze)
 All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
 
-**Commit:** `feat: offline snapshot + on-device routing, Glimmer edge node, demo mode (Gate 2)`
+**Commit:** `feat: offline snapshot + on-device routing, edge node, demo mode (Gate 2)`
 
 ---
 
@@ -486,7 +485,7 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
   | Commander policy violations | 0 | `eval_commander.py` |
   | `/route` p95 | < 1 s | `eval_routes.py` |
 - [ ] Record each scene separately, edit to under 3:00, add captions.
-- [ ] README: pitch, screenshots, live links, judge login, architecture diagram, Meta model usage, guardrails, data credits and licences, setup, limitations. Note that Muse Code was used as a dev tool, if that applies.
+- [ ] README: pitch, screenshots, live links, judge login, architecture diagram, local model stack (Ollama + Hugging Face), guardrails, data credits and licences, setup, limitations.
 - [ ] Write-up from `BUILDLOG.md`.
 - [ ] Submission checklist (Implementation Plan §13.1). Submit on Cerebral Valley.
 
@@ -496,7 +495,7 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
 
 ## 13. Cut list (drop from the top if scope needs trimming)
 
-1. Glimmer edge node (keep on-device routing + template text)
+1. Edge node (keep on-device routing + template text)
 2. WhatsApp channel (keep the SMS-style box)
 3. Broadcast alerts + camp-manager updates
 4. Food-point capacity planner (keep camp siting)
@@ -504,13 +503,13 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
 6. Video road flooding (keep photo depth + stranded detection from stills)
 7. Commander live mode (keep stored per-hour decisions for the replay + the rule-only tick)
 
-**Never cut:** citizen routing, breach replay, camp siting, the commander feed with ≥1 approved decision that changes a route, ≥1 SAM 3.1 + ≥1 Muse Spark feature on screen, the airplane-mode scene, the live URL, the video.
+**Never cut:** citizen routing, breach replay, camp siting, the commander feed with ≥1 approved decision that changes a route, ≥1 SAM vision + ≥1 LLM feature on screen, the airplane-mode scene, the live URL, the video.
 
 ---
 
 ## 14. Daily rhythm
 
-- **Morning:** re-read today's section and its "Done when". Check Model API spend (budget $150).
+- **Morning:** re-read today's section and its "Done when". Check `ollama ps` (models loaded, memory).
 - **Midday:** push working code. Redeploy if anything user-facing changed.
 - **Evening:** commit, push, two lines in `BUILDLOG.md`, first task for tomorrow.
 

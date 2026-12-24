@@ -15,7 +15,9 @@ dependencies:
   - xarray
   - netcdf4
   - requests
+  - pytorch          # from conda-forge, not pip: pip torch clashes with conda libomp
   - pip
   - pip:
       - -r requirements.txt
       - -r requirements-dev.txt
+      - -r requirements-vision.txt

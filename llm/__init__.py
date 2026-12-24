@@ -1,1 +1,1 @@
-"""Meta Model API integration: Muse Spark agents, Glimmer edge adapter."""
+"""Local LLM integration (Ollama): citizen agent, Incident Commander, edge adapter."""
