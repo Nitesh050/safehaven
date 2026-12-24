@@ -4,6 +4,9 @@
 > `implementation&plans/SafeHaven_Implementation_Plan.docx`.
 > This file is the source of truth for *how and in what order*: exact files, commands,
 > checks and commits for each day.
+>
+> SafeHaven is a personal project. The design docs were first drafted for a hackathon;
+> their event, schedule, judging and submission sections no longer apply.
 
 | | |
 |---|---|
@@ -30,7 +33,7 @@ Files marked ★ are created in this scaffold already; everything else is create
 
 ```
 safehaven/
-├── README.md                     ★ pitch, links, judge login, setup (finalised Day 9)
+├── README.md                     ★ pitch, links, demo login, setup (finalised Day 9)
 ├── IMPLEMENTATION.md             ★ this file
 ├── DECISIONS.md                  ★ Day 0 decisions (tool calling, Maithili, edge model…)
 ├── BUILDLOG.md                   ★ two lines per day
@@ -102,7 +105,7 @@ safehaven/
 │   ├── models.py                 ★ Day 3  Pydantic request/response schemas
 │   ├── auth.py                   ★ Day 7  JWT + roles, seeded accounts
 │   ├── events.py                 ★ Day 7  SSE broadcaster
-│   ├── seed.py                   ★ Day 3  seed sites + demo/judge users
+│   ├── seed.py                   ★ Day 3  seed sites + demo users
 │   └── routers/
 │       ├── __init__.py           ★
 │       ├── health.py             ★ Day 2  GET /health
@@ -186,7 +189,7 @@ Day0 env+keys ─► Day1 data ─► Day2 risk+breach ─► Day3 routing+sitin
                                      ▼
                      Day8 offline + edge + deploy ══ GATE 2 (freeze)
                                      ▼
-                         Day9 metrics, video, submit
+                         Day9 metrics, video, release
 ```
 
 Day 1 data blocks everything downstream. If HAND gets stuck, use its fallback and move on.
@@ -208,7 +211,6 @@ Day 1 data blocks everything downstream. If HAND gets stuck, use its fallback an
   - Local vision: one flood photo with prompts `water, person, cow, roof`; note boxes, mask areas and latency.
 - [ ] Optional: WhatsApp Cloud API test number. Hard stop at 2 h.
 - [ ] Start a footage folder: Kosi 2024 photos and drone clips with clear reuse rights. Log each in `data/manual/LICENSES.md`.
-- [ ] Read the Official Rules; list the submission fields in `DECISIONS.md`.
 
 ### Done when
 `check_models.py` prints OK for all three checks, and `DECISIONS.md` has all four answers filled in.
@@ -422,7 +424,7 @@ The commander decides **what to do**: what to check, what to recompute, whom to 
 `api/auth.py, events.py`, `api/routers/{events,alerts,commander}.py`, `api/routers/rescue.py` (PATCH), `api/routers/sites.py` (PATCH), `web/console/src/**`
 
 ### Tasks
-- [ ] JWT auth with short expiry. Roles: authority, rescue, ngo, camp_manager, admin. Seed a read-only **judge** account.
+- [ ] JWT auth with short expiry. Roles: authority, rescue, ngo, camp_manager, admin. Seed a read-only **demo** account for visitors.
 - [ ] SSE `/events` (reports, rescue, blocked_edges, alerts, decisions). The client falls back to polling every 15–30 s.
 - [ ] Situation map: risk, breach extent, reports by level, rescue, camps, blocked roads, uncovered clusters, time slider.
 - [ ] Report feed: photo, SAM level, confidence, merged duplicates.
@@ -455,8 +457,8 @@ Logged in as authority: scrub the replay to the breach hours, the commander warn
 - [ ] Parity: `export_parity.py` writes 50 origins + server answers → a JS test asserts 50/50 identical.
 - [ ] `queue.ts`: IndexedDB `pending_reports`, `pending_rescue`; Background Sync; client UUIDs; server de-duplicates.
 - [ ] Edge mode: `EDGE_MODE=1` uses `EDGE_LLM_MODEL` through `edge.py` for the citizen assistant only; the commander falls back to its rule-only tick. Phones try cloud → edge → device.
-- [ ] Demo mode as the default landing page: "Replay of the Kosi flood, Sep–Oct 2024", sample gallery, judge login shown.
-- [ ] Full deploy (Implementation Plan §10.1): data bundle into the image, persistent disk, env vars, CORS, keep-alive ping every 10 min, uptime monitor, tag `v1.0-submission`.
+- [ ] Demo mode as the default landing page: "Replay of the Kosi flood, Sep–Oct 2024", sample gallery, demo login shown.
+- [ ] Full deploy (Implementation Plan §10.1): data bundle into the image, persistent disk, env vars, CORS, keep-alive ping every 10 min, uptime monitor.
 - [ ] User tests: 5 people from Bihar, plus 1 NGO or relief volunteer. Collect one quote.
 - [ ] Rehearse every scene twice on two phones over mobile data.
 
@@ -485,11 +487,11 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
   | Commander policy violations | 0 | `eval_commander.py` |
   | `/route` p95 | < 1 s | `eval_routes.py` |
 - [ ] Record each scene separately, edit to under 3:00, add captions.
-- [ ] README: pitch, screenshots, live links, judge login, architecture diagram, local model stack (Ollama + Hugging Face), guardrails, data credits and licences, setup, limitations.
+- [ ] README: pitch, screenshots, live links, demo login, architecture diagram, local model stack (Ollama + Hugging Face), guardrails, data credits and licences, setup, limitations.
 - [ ] Write-up from `BUILDLOG.md`.
-- [ ] Submission checklist (Implementation Plan §13.1). Submit on Cerebral Valley.
+- [ ] Release check: live URL up, demo login works, README links and video work.
 
-**Commit + tag:** `docs: metrics, README, write-up` → `git tag v1.0-submission`
+**Commit + tag:** `docs: metrics, README, write-up` → `git tag v1.0`
 
 ---
 

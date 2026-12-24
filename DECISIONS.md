@@ -9,7 +9,3 @@
 | Edge model | `qwen2.5:7b` on the laptop via Ollama | M4 Pro, 24 GB |
 | WhatsApp test number | ☐ yes ☐ dropped | 2 h time-box |
 | Deploy target (API) | ☐ Render ☐ Railway | |
-
-## Submission fields (from Official Rules)
-
-- 
