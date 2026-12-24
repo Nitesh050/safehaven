@@ -116,7 +116,8 @@ safehaven/
 │       ├── rescue.py             ★ Day 3/7  POST /rescue, GET/PATCH /console/rescue
 │       ├── planning.py           ★ Day 3  POST /console/plan
 │       ├── video.py              ★ Day 5  POST /console/video (background job)
-│       ├── assistant.py          ★ Day 6  POST /assistant, POST /console/copilot
+│       ├── assistant.py          ★ Day 6  POST /assistant
+│       ├── commander.py          ★ Day 6/7  POST /console/commander/run, GET decisions, POST /decisions/{id}/approve|reject
 │       ├── sms.py                ★ Day 6  POST /sms/inbound
 │       ├── alerts.py             ★ Day 7  POST /console/alerts, /approve
 │       ├── snapshot.py           ★ Day 8  GET /snapshot/latest, delta
@@ -125,13 +126,14 @@ safehaven/
 ├── llm/
 │   ├── __init__.py               ★
 │   ├── client.py                 ★ Day 0/6  OpenAI-SDK-compatible Meta Model API client
-│   ├── tools.py                  ★ Day 6  tool registry (citizen + copilot), JSON schemas
+│   ├── tools.py                  ★ Day 6  tool registry (citizen + commander), JSON schemas
 │   ├── agent.py                  ★ Day 6  agent loop: ≤4 tool calls, 15 s, retry, fallback
+│   ├── commander.py              ★ Day 6  Incident Commander: look → think → act → log, autonomy policy
 │   ├── validators.py             ★ Day 6  Pydantic output checks + place-name check
 │   ├── edge_glimmer.py           ★ Day 8  local Glimmer adapter (edge mode)
 │   └── prompts/
 │       ├── citizen.md            ★ Day 6
-│       ├── copilot.md            ★ Day 6
+│       ├── commander.md          ★ Day 6
 │       ├── report.md             ★ Day 6
 │       └── explain.md            ★ Day 6
 │
@@ -142,6 +144,7 @@ safehaven/
 │   ├── eval_risk.py              ★ Day 2  validation villages vs peak risk
 │   ├── eval_sam.py               ★ Day 5  30 photos depth accuracy, 20 aerial P/R
 │   ├── eval_agent.py             ★ Day 6  20 inputs × 3 languages
+│   ├── eval_commander.py         ★ Day 6  replay all hours: shelter-flood lead time, policy violations
 │   └── export_parity.py          ★ Day 8  50 origins + server routes → web test fixture
 │
 ├── web/                          npm workspaces (Node 20+)
@@ -155,7 +158,7 @@ safehaven/
 │   ├── citizen/                  Day 4  Vite React PWA
 │   │   └── src/{App.tsx, screens/{Home,Result,Rescue,Report,Chat}.tsx, sw.ts}
 │   └── console/                  Day 7  Vite React dashboard
-│       └── src/{App.tsx, Login.tsx, screens/{Situation,Reports,Rescue,Planning,Video,Copilot}.tsx}
+│       └── src/{App.tsx, Login.tsx, screens/{Situation,Reports,Rescue,Planning,Video,Commander}.tsx}
 │
 ├── tests/
 │   ├── conftest.py               ★ tiny synthetic graph + grid fixtures
@@ -373,53 +376,71 @@ Submitting a knee-deep photo next to a route reroutes it, a drone frame adds an 
 
 ## 9. Day 6 — Sun 1 Nov · Agents and channels (Muse Spark)
 
-**Goal:** citizens and officials talk to SafeHaven in their own words.
+**Goal:** citizens talk to SafeHaven in their own words, and an Incident Commander agent watches the flood and decides what to do next.
 
 ### Files
-`llm/client.py, tools.py, agent.py, validators.py, prompts/*.md`, `api/routers/assistant.py, sms.py`, `scripts/eval_agent.py`, `tests/test_validators.py`
+`llm/client.py, tools.py, agent.py, commander.py, validators.py, prompts/*.md`, `api/routers/assistant.py, sms.py, commander.py`, `scripts/eval_agent.py, eval_commander.py`, `tests/test_validators.py, test_commander.py`
+
+### Principle
+The commander decides **what to do**: what to check, what to recompute, whom to ask, whom to warn. `engine/` still decides **how**: routes, sites and priority scores. The commander can never change a threshold in `engine/config.py`.
 
 ### Tasks
 - [ ] `client.py`: OpenAI SDK with `base_url=META_API_BASE_URL`, 15 s timeout, one retry.
-- [ ] `tools.py`: one registry. Citizen: `find_safe_route, geocode_landmark, submit_report, request_rescue, get_shelter_status`. Copilot adds `query_reports, coverage_gaps, recommend_sites, rank_rescue_queue, draft_sitrep, draft_alert`. Each tool is a thin wrapper over `engine/` and `db`.
+- [ ] `tools.py`: one registry, each tool a thin wrapper over `engine/` and `db`.
+  - Citizen: `find_safe_route, geocode_landmark, submit_report, request_rescue, get_shelter_status`.
+  - Commander, look: `situation_delta` (what changed since the last tick), `query_reports, river_level, breach_forecast` (cells and shelters reached in the next N hours), `shelter_status, coverage_gaps, route_uncertainty` (edges with few or conflicting observations, weighted by how many routes use them).
+  - Commander, act: `request_photo, block_road, recompute_plan, rank_rescue_queue` (auto); `propose_dispatch, propose_shelter_change, draft_alert, draft_sitrep` (need approval).
 - [ ] `agent.py`: native tool calling, or JSON mode if Day 0 said no. Max 4 tool calls per turn, 15 s total, fallback returns `{fallback: true, buttons: [...]}`.
-- [ ] `validators.py`: Pydantic for every tool arg and answer. Place-name check: every proper noun in the answer must appear in the tool results. Append 112 and the Bihar SDMA helpline.
-- [ ] Prompts: citizen (user's language and script, ≤ 3 sentences, always call a tool for locations), copilot (numbers only from tools, recommendations labelled as such, alerts are drafts), report structuring, explain.
-- [ ] `/sms/inbound`: plain text in → one ≤ 160-char reply (simulated).
+- [ ] `commander.py`: `tick(hour)` runs **look → think → act → log**.
+  - Triggered on each replay-hour change and on events (new report, river level crossing warning/danger, breach growth). Debounced: at most one tick per 60 s.
+  - Each action is a `decision` row: `{id, hour, tool, args, reason, evidence_ids, tier, status: auto_done|pending|approved|rejected}`. Pushed over SSE.
+  - **Autonomy policy** in code (`AGENT.commander_*` in `config.py`), checked **before** a tool runs, not in the prompt. Auto tier: information-gathering and reversible actions. Approve tier: anything that moves people or resources. Any other tool → rejected.
+  - `block_road` auto only with ≥ 2 independent observations (reports/SAM) within 30 m; otherwise it becomes `request_photo`.
+  - `request_photo`: up to 3 citizens nearest the uncertain edge who opted in; one ask per citizen per 2 h. The photo goes through the Day 5 SAM path, so the answer updates risk and routes.
+  - Conflicts (e.g. text "dry" vs SAM "knee"): trust SAM, ask the reporter once more.
+  - Replay determinism: decisions are stored per hour. Demo mode replays stored decisions; **Run commander** re-runs live.
+  - Fallback: model down → rule-only tick (breach forecast hits a shelter → `propose_shelter_change`; 2 reports on one edge → `block_road`), labelled "rules".
+- [ ] `validators.py`: Pydantic for every tool arg and answer. Place-name check: every proper noun in the answer must appear in the tool results. Append 112 and the Bihar SDMA helpline. Every decision needs a non-empty `reason` and ≥ 1 `evidence_id`.
+- [ ] Prompts: citizen (user's language and script, ≤ 3 sentences, always call a tool for locations), commander (only act on tool evidence, one-line reason per action, prefer gathering evidence over guessing, never send alerts), report structuring, explain.
+- [ ] `/sms/inbound`: plain text in → one ≤ 160-char reply (simulated). Replies to a `request_photo` ask are linked back to the decision.
 - [ ] `eval_agent.py`: 20 inputs × (hi, mai, en), including typos and Hinglish. Log pass, fallback or fail.
+- [ ] `eval_commander.py`: run every replay hour. Report (a) **lead time**: hours between the first `propose_shelter_change` for a shelter and the hour it floods, against a static plan made at hour 0; (b) policy violations (target 0); (c) actions per tick and tokens per tick.
+- [ ] `test_commander.py`: approve-tier tools never execute without approval; unknown tools rejected; `block_road` with one observation becomes `request_photo`.
 - [ ] Chat drawer in the citizen app (browser speech recognition where available).
 
 ### Done when
-60/60 inputs pass or fall back cleanly, and one Hindi or Maithili exchange is good enough for the video.
+60/60 citizen inputs pass or fall back cleanly, one Hindi or Maithili exchange is good enough for the video, and a replay through the breach hours gives a shelter warning with positive lead time and 0 policy violations.
 
-**Commit:** `feat(llm): Muse Spark citizen assistant + authority copilot with guarded tools`
+**Commit:** `feat(llm): Muse Spark citizen assistant + Incident Commander agent with autonomy policy`
 
 ---
 
 ## 10. Day 7 — Mon 2 Nov · Authority console
 
-**Goal:** an official plans camps, watches a report arrive live and assigns a rescue.
+**Goal:** an official watches the commander act, approves its proposals, and assigns a rescue.
 
 ### Setup
 `npm create vite@latest console -- --template react-ts` (inside `web/`), reuse `@safehaven/shared`.
 
 ### Files
-`api/auth.py, events.py`, `api/routers/{events,alerts}.py`, `api/routers/rescue.py` (PATCH), `api/routers/sites.py` (PATCH), `web/console/src/**`
+`api/auth.py, events.py`, `api/routers/{events,alerts,commander}.py`, `api/routers/rescue.py` (PATCH), `api/routers/sites.py` (PATCH), `web/console/src/**`
 
 ### Tasks
 - [ ] JWT auth with short expiry. Roles: authority, rescue, ngo, camp_manager, admin. Seed a read-only **judge** account.
-- [ ] SSE `/events` (reports, rescue, blocked_edges, alerts). The client falls back to polling every 15–30 s.
+- [ ] SSE `/events` (reports, rescue, blocked_edges, alerts, decisions). The client falls back to polling every 15–30 s.
 - [ ] Situation map: risk, breach extent, reports by level, rescue, camps, blocked roads, uncovered clusters, time slider.
 - [ ] Report feed: photo, SAM level, confidence, merged duplicates.
 - [ ] Rescue queue: priority-sorted, evidence thumbnails, confirm / assign team (boat or vehicle) / close.
 - [ ] Planning: kind (camp or food), k, D → sites and coverage on the map, people covered, gaps, lock and recompute.
 - [ ] Video upload screen: progress, frames with masks, edges blocked, candidates created.
-- [ ] Copilot panel with **Draft sitrep** and **Draft alert** buttons. Alerts need **Approve**.
+- [ ] Commander feed (right-hand panel, always visible): newest first, each decision shows icon, one-line reason, evidence thumbnails and `auto`/`rules` label. Pending ones have **Approve** / **Reject**. Clicking a decision highlights its edges, shelters or clusters on the map. **Run commander** and **Pause** buttons. **Draft sitrep** stays as a button.
+- [ ] Approving `propose_dispatch` assigns the team; approving `propose_shelter_change` updates sites and pushes new routes; approving `draft_alert` goes through `/console/alerts/approve`.
 - [ ] Deploy the console to Vercel. Set CORS to the two frontend origins.
 
 ### Done when
-Logged in as authority, you run camp siting for k=3, a phone submits a photo and it appears live, and you assign a team to a rescue.
+Logged in as authority: scrub the replay to the breach hours, the commander warns that a shelter will flood and proposes a move, you approve it and the phone's route changes; a phone submits a photo the commander asked for and it appears live; you assign a team to a rescue.
 
-**Commit:** `feat(web): authority console — live map, reports, rescue queue, planning, copilot`
+**Commit:** `feat(web): authority console — live map, reports, rescue queue, planning, commander feed`
 
 ---
 
@@ -437,7 +458,7 @@ Logged in as authority, you run camp siting for k=3, a phone submits a photo and
 - [ ] `router.ts` (ngraph.path): same cost function, thresholds read from `snapshot.config`, offline block at 0.5, data-age label.
 - [ ] Parity: `export_parity.py` writes 50 origins + server answers → a JS test asserts 50/50 identical.
 - [ ] `queue.ts`: IndexedDB `pending_reports`, `pending_rescue`; Background Sync; client UUIDs; server de-duplicates.
-- [ ] Edge mode: `EDGE_MODE=1` uses Glimmer through `edge_glimmer.py` with copilot tools disabled. Phones try cloud → edge → device.
+- [ ] Edge mode: `EDGE_MODE=1` uses Glimmer through `edge_glimmer.py` for the citizen assistant only; the commander falls back to its rule-only tick. Phones try cloud → edge → device.
 - [ ] Demo mode as the default landing page: "Replay of the Kosi flood, Sep–Oct 2024", sample gallery, judge login shown.
 - [ ] Full deploy (Implementation Plan §10.1): data bundle into the image, persistent disk, env vars, CORS, keep-alive ping every 10 min, uptime monitor, tag `v1.0-submission`.
 - [ ] User tests: 5 people from Bihar, plus 1 NGO or relief volunteer. Collect one quote.
@@ -464,6 +485,8 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
   | SAM depth accuracy (30 photos) | ≥70 % exact, ≥95 % ±1 | `eval_sam.py` |
   | Stranded detection P/R (20 frames) | report | `eval_sam.py` |
   | Agent robustness | 60/60 pass or fallback | `eval_agent.py` |
+  | Commander lead time on flooded shelters vs static plan | report h | `eval_commander.py` |
+  | Commander policy violations | 0 | `eval_commander.py` |
   | `/route` p95 | < 1 s | `eval_routes.py` |
 - [ ] Record each scene separately, edit to under 3:00, add captions.
 - [ ] README: pitch, screenshots, live links, judge login, architecture diagram, Meta model usage, guardrails, data credits and licences, setup, limitations. Note that Muse Code was used as a dev tool, if that applies.
@@ -482,8 +505,9 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
 4. Food-point capacity planner (keep camp siting)
 5. Maithili (keep Hindi + English)
 6. Video road flooding (keep photo depth + stranded detection from stills)
+7. Commander live mode (keep stored per-hour decisions for the replay + the rule-only tick)
 
-**Never cut:** citizen routing, breach replay, camp siting, ≥1 SAM 3.1 + ≥1 Muse Spark feature on screen, the airplane-mode scene, the live URL, the video.
+**Never cut:** citizen routing, breach replay, camp siting, the commander feed with ≥1 approved decision that changes a route, ≥1 SAM 3.1 + ≥1 Muse Spark feature on screen, the airplane-mode scene, the live URL, the video.
 
 ---
 
@@ -497,5 +521,6 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
 
 - The **reference-object depth table** differs between the docs (the HLD uses a car; the plan uses a cow and a hand pump). §8 above merges both.
 - **Breach simulation** (`engine/breach.py`) and **Google Open Buildings** (`pipeline/buildings.py`) appear only in the Implementation Plan, so they were added to the LLD repo layout.
-- The LLD's single `api/routers/agent.py` is split into `assistant.py` (citizen + copilot), `sms.py` and `alerts.py`, to keep each router small.
+- The LLD's single `api/routers/agent.py` is split into `assistant.py` (citizen), `commander.py`, `sms.py` and `alerts.py`, to keep each router small.
+- The design docs' chat **copilot** is replaced by the **Incident Commander** agent (§9–§10): an event-driven loop that acts on its own for information-gathering and reversible actions, and proposes anything that moves people or resources for human approval. Its copilot tools carry over.
 - The pipeline (GDAL stack) and runtime are split into `environment.yml` and `requirements.txt`, so the API image stays slim.

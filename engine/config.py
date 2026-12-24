@@ -94,6 +94,16 @@ class AgentConfig:
     retries: int = 1
     max_sentences: int = 3
     emergency_numbers: tuple = ("112", "1070")  # 1070: state disaster helpline; verify for Bihar
+    # Incident Commander autonomy policy: enforced in code before a tool runs
+    commander_auto_tools: tuple = ("request_photo", "block_road", "recompute_plan", "rank_rescue_queue")
+    commander_approve_tools: tuple = (
+        "propose_dispatch", "propose_shelter_change", "draft_alert", "draft_sitrep",
+    )
+    commander_min_tick_s: float = 60.0
+    commander_lookahead_h: int = 6
+    commander_block_min_obs: int = 2  # fewer independent observations → request_photo instead
+    commander_photo_max_recipients: int = 3
+    commander_photo_cooldown_h: float = 2.0
 
 
 RISK = RiskConfig()

@@ -1,1 +1,1 @@
-"""Day 6. Shared tool registry (citizen + copilot) wrapping engine/ and db."""
+"""Day 6. Shared tool registry (citizen + commander) wrapping engine/ and db."""

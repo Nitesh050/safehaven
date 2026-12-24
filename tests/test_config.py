@@ -13,3 +13,9 @@ def test_level_weights_increase():
 
 def test_export_has_routing_thresholds():
     assert config.export()["routing"]["block_walk"] == config.ROUTING.block_walk
+
+
+def test_commander_tiers_disjoint():
+    a = config.AGENT
+    assert not set(a.commander_auto_tools) & set(a.commander_approve_tools)
+    assert "propose_dispatch" not in a.commander_auto_tools
