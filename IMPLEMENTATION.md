@@ -7,12 +7,9 @@
 
 | | |
 |---|---|
-| Build window | Mon 26 Oct → Wed 4 Nov 2026 (Day 0 → Day 9) |
-| Internal deadline | **Wed 4 Nov, 9:00 PM IST** |
-| Hard deadline | Thu 5 Nov, 7:30 AM IST (4 Nov, 9:00 PM ET) |
 | Zone | Kiratpur + Ghanshyampur blocks, Darbhanga, Bihar (~15 × 15 km), EPSG:32645 |
 | Replay | Kosi flood, 27 Sep → 7 Oct 2024 (breach near Kiratpur, 29–30 Sep) |
-| Gates | **Gate 1** end of Day 3 (core works) · **Gate 2** end of Day 8 (feature freeze) |
+| Milestones | **Gate 1** after Day 3 (core works) · **Gate 2** after Day 8 (feature freeze) |
 
 ---
 
@@ -23,7 +20,7 @@
 3. **Heavy work offline, light work live.** `pipeline/` (geopandas, rasterio, pysheds) runs on your laptop and writes `data/processed/`. The API only loads `.npy`, `.json` and `.graphml` files, so the Docker image stays small and needs no GDAL.
 4. **Deploy from Day 2.** A live URL must exist before any feature is "done".
 5. **One commit + one `BUILDLOG.md` line at the end of each day.** The build log turns into the write-up.
-6. **Missed a gate by more than half a day?** Apply the cut list (§12) immediately.
+6. **Stuck on something for too long?** Take its fallback, or trim scope with the cut list (§13).
 
 ---
 
@@ -192,11 +189,11 @@ Day0 env+keys ─► Day1 data ─► Day2 risk+breach ─► Day3 routing+sitin
                          Day9 metrics, video, submit
 ```
 
-If Day 1 data is late, everything slips. Time-box HAND to 4 h, and keep the fallbacks ready.
+Day 1 data blocks everything downstream. If HAND gets stuck, use its fallback and move on.
 
 ---
 
-## 3. Day 0 — Mon 26 Oct · Setup and de-risking
+## 3. Day 0 · Setup and de-risking
 
 **Goal:** every external dependency answers once. Decisions written down.
 
@@ -212,7 +209,7 @@ If Day 1 data is late, everything slips. Time-box HAND to 4 h, and keep the fall
 - [ ] Decide where Glimmer runs (laptop RAM/GPU, or Modal/Baseten).
 - [ ] Optional: WhatsApp Cloud API test number. Hard stop at 2 h.
 - [ ] Start a footage folder: Kosi 2024 photos and drone clips with clear reuse rights. Log each in `data/manual/LICENSES.md`.
-- [ ] Kickoff livestream (10:30 PM IST); read the Official Rules; list the submission fields in `DECISIONS.md`.
+- [ ] Read the Official Rules; list the submission fields in `DECISIONS.md`.
 
 ### Done when
 `check_models.py` prints OK for all three checks, and `DECISIONS.md` has all four answers filled in.
@@ -224,7 +221,7 @@ No tool calling → JSON mode, with the backend executing tools (same tool schem
 
 ---
 
-## 4. Day 1 — Tue 27 Oct · Data foundation
+## 4. Day 1 · Data foundation
 
 **Goal:** every layer for the zone, aligned in EPSG:32645, checked in QGIS.
 
@@ -251,7 +248,7 @@ HAND fails → susceptibility = normalised (elevation percentile + distance to r
 
 ---
 
-## 5. Day 2 — Wed 28 Oct · Risk engine, breach simulation, first deploy
+## 5. Day 2 · Risk engine, breach simulation, first deploy
 
 **Goal:** an hour-by-hour flood picture that matches what happened, plus a live hello-world API.
 
@@ -278,7 +275,7 @@ Spread model misbehaves → a distance-and-elevation mask that grows from the br
 
 ---
 
-## 6. Day 3 — Thu 29 Oct · Routing + planning core ══ GATE 1
+## 6. Day 3 · Routing + planning core ══ GATE 1
 
 **Goal:** the decision logic answers over HTTP in under a second.
 
@@ -309,7 +306,7 @@ Siting slow → fewer clusters or candidates. The capacity variant moves to the 
 
 ---
 
-## 7. Day 4 — Fri 30 Oct · Citizen PWA
+## 7. Day 4 · Citizen PWA
 
 **Goal:** someone on a phone taps a location in the replay and sees a safe route.
 
@@ -341,7 +338,7 @@ On a real phone over mobile data, the Vercel URL shows a route that changes as y
 
 ---
 
-## 8. Day 5 — Sat 31 Oct · Vision with SAM 3.1
+## 8. Day 5 · Vision with SAM 3.1
 
 **Goal:** photos and video become flood data that reroutes people and raises rescue alerts.
 
@@ -374,7 +371,7 @@ Submitting a knee-deep photo next to a route reroutes it, a drone frame adds an 
 
 ---
 
-## 9. Day 6 — Sun 1 Nov · Agents and channels (Muse Spark)
+## 9. Day 6 · Agents and channels (Muse Spark)
 
 **Goal:** citizens talk to SafeHaven in their own words, and an Incident Commander agent watches the flood and decides what to do next.
 
@@ -415,7 +412,7 @@ The commander decides **what to do**: what to check, what to recompute, whom to 
 
 ---
 
-## 10. Day 7 — Mon 2 Nov · Authority console
+## 10. Day 7 · Authority console
 
 **Goal:** an official watches the commander act, approves its proposals, and assigns a rescue.
 
@@ -444,7 +441,7 @@ Logged in as authority: scrub the replay to the breach hours, the commander warn
 
 ---
 
-## 11. Day 8 — Tue 3 Nov · Offline, edge node, replay, full deploy ══ GATE 2
+## 11. Day 8 · Offline, edge node, replay, full deploy ══ GATE 2
 
 **Goal:** every demo scene runs on the live URL, including in airplane mode.
 
@@ -471,7 +468,7 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
 
 ---
 
-## 12. Day 9 — Wed 4 Nov · Prove and ship
+## 12. Day 9 · Prove and ship
 
 **Fixes only. No new features.**
 
@@ -491,13 +488,13 @@ All 8 video scenes (§14 of the HLD/LLD) pass twice in a row on the live URL.
 - [ ] Record each scene separately, edit to under 3:00, add captions.
 - [ ] README: pitch, screenshots, live links, judge login, architecture diagram, Meta model usage, guardrails, data credits and licences, setup, limitations. Note that Muse Code was used as a dev tool, if that applies.
 - [ ] Write-up from `BUILDLOG.md`.
-- [ ] Submission checklist (Implementation Plan §13.1). Submit on Cerebral Valley **by 9 PM IST**.
+- [ ] Submission checklist (Implementation Plan §13.1). Submit on Cerebral Valley.
 
 **Commit + tag:** `docs: metrics, README, write-up` → `git tag v1.0-submission`
 
 ---
 
-## 13. Cut list (drop from the top when a gate slips)
+## 13. Cut list (drop from the top if scope needs trimming)
 
 1. Glimmer edge node (keep on-device routing + template text)
 2. WhatsApp channel (keep the SMS-style box)
